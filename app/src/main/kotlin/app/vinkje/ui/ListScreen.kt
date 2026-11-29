@@ -1,9 +1,12 @@
 package app.vinkje.ui
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -262,6 +265,14 @@ fun TaskColumn(
         scope.undoSnackbar(snackbar, "Taak verwijderd") { repo.undoDelete(task.id) }
     }
 
+    var moving by remember { mutableStateOf<TaskEntity?>(null) }
+    moving?.let { task ->
+        MoveTaskDialog(repo, task.listId, onDismiss = { moving = null }) { listId ->
+            moving = null
+            scope.launch { repo.moveTask(task.id, listId) }
+        }
+    }
+
     @Composable
     fun Item(task: TaskEntity, modifier: Modifier) {
         SwipeToDelete(onDelete = { delete(task) }, modifier = modifier) {
@@ -271,7 +282,28 @@ fun TaskColumn(
                 onToggle = { toggle(task) },
                 onStar = { scope.launch { repo.setImportant(task.id, !task.important) } },
                 onOpen = { onOpenTask(task.id) },
-            )
+            ) { close ->
+                // To Do's long-press menu, in its order.
+                val inMyDay = task.myDay == today.toString()
+                val isDone = task.doneEpochSecond != null
+                DropdownMenuItem(
+                    text = { Text(if (inMyDay) "Verwijderen uit Mijn dag" else "Toevoegen aan Mijn dag") },
+                    onClick = { close(); scope.launch { repo.setMyDay(task.id, !inMyDay) } },
+                )
+                DropdownMenuItem(
+                    text = { Text(if (task.important) "Niet meer belangrijk" else "Markeren als belangrijk") },
+                    onClick = { close(); scope.launch { repo.setImportant(task.id, !task.important) } },
+                )
+                DropdownMenuItem(
+                    text = { Text(if (isDone) "Markeren als niet voltooid" else "Markeren als voltooid") },
+                    onClick = { close(); toggle(task) },
+                )
+                DropdownMenuItem(text = { Text("Taak verplaatsen naar…") }, onClick = { close(); moving = task })
+                DropdownMenuItem(
+                    text = { Text("Taak verwijderen", color = MaterialTheme.colorScheme.error) },
+                    onClick = { close(); delete(task) },
+                )
+            }
         }
     }
 
@@ -348,6 +380,7 @@ fun CoroutineScope.undoSnackbar(host: SnackbarHostState, message: String, undo: 
     if (result == SnackbarResult.ActionPerformed) undo()
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun TaskRow(
     task: TaskEntity,
@@ -358,6 +391,7 @@ private fun TaskRow(
     onToggle: () -> Unit,
     onStar: () -> Unit,
     onOpen: () -> Unit,
+    menu: @Composable ColumnScope.(close: () -> Unit) -> Unit,
 ) {
     val isDone = shownDone ?: (task.doneEpochSecond != null)
     val body = remember(task.description) { TaskBodyCodec.parse(task.description) }
@@ -384,9 +418,18 @@ private fun TaskRow(
         }
     }
 
+    var menuOpen by remember { mutableStateOf(false) }
+    val haptics = LocalHapticFeedback.current
     Surface(shape = RoundedCornerShape(8.dp), tonalElevation = 1.dp, modifier = Modifier.fillMaxWidth()) {
+        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) { menu { menuOpen = false } }
         Row(
-            modifier = Modifier.clickable(onClick = onOpen).heightIn(min = 56.dp).padding(end = 4.dp),
+            modifier = Modifier
+                .combinedClickable(
+                    onClick = onOpen,
+                    onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); menuOpen = true },
+                    onLongClickLabel = "Taakmenu",
+                )
+                .heightIn(min = 56.dp).padding(end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             CheckCircle(checked = isDone, onToggle = onToggle, taskTitle = task.title)

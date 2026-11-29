@@ -140,6 +140,7 @@ class SyncEngine(
                         OutboxEntity.Kind.CREATE -> done = pushCreate(op.rowId)
                         OutboxEntity.Kind.UPDATE -> pushUpdate(op.rowId)
                         OutboxEntity.Kind.DELETE -> pushDelete(op.rowId)
+                        OutboxEntity.Kind.TASK_MOVE -> pushTaskMove(op.rowId)
                         OutboxEntity.Kind.LIST_CREATE -> done = pushListCreate(op.rowId)
                         OutboxEntity.Kind.LIST_UPDATE -> pushListUpdate(op.rowId)
                         OutboxEntity.Kind.LIST_DELETE -> pushListDelete(op.rowId)
@@ -277,6 +278,22 @@ class SyncEngine(
         val changed = fieldsChanged || merged.important != remote.important || merged.assignees != remote.assignees
         val final = if (changed) client.card(t.boardId, t.stackId, serverId) else server
         writeBack(task, merged, final) { it }
+    }
+
+    /**
+     * A task to another list: a PUT moves the card to the stack, and board, in its URL. As
+     * with a list's cards in [pushListMove], Deck carries labels over by title and keeps assignees.
+     */
+    private suspend fun pushTaskMove(taskId: Long) {
+        val task = dao.task(taskId)?.takeIf { !it.deleted } ?: return
+        val serverId = task.serverId ?: return // its CREATE goes to the new list
+        val t = target(task) ?: return
+        val card = client.card(t.boardId, t.stackId, serverId)
+        if (card.stackId == t.stackId) return // a create in flight already took it there
+        client.moveCard(card.copy(order = task.order), t.boardId, t.stackId)
+        // Both boards changed; the pull fetches them whatever their ETags say.
+        val from = dao.listByServerId(card.stackId)?.let { dao.group(it.homeGroupId) }
+        listOfNotNull(from, t.group).forEach { dao.setGroupEtag(it.id, "") }
     }
 
     // ---------------------------------------------------------------- push: lists and groups

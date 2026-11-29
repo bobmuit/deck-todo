@@ -118,6 +118,48 @@ fun MoveListDialog(repo: TodoRepository, currentGroupId: Long, onDismiss: () -> 
     )
 }
 
+/**
+ * Picks another list for a task: the lists outside any group first, then each group's under
+ * its name, as on the home screen. Only lists this user may add to.
+ */
+@Composable
+fun MoveTaskDialog(repo: TodoRepository, currentListId: Long, onDismiss: () -> Unit, onPick: (Long) -> Unit) {
+    val lists by repo.writableLists().collectAsStateWithLifecycle(null)
+    val groups by repo.groups().collectAsStateWithLifecycle(emptyList())
+    val byId = groups.associateBy { it.id }
+    val sections = lists.orEmpty().filter { it.id != currentListId }
+        .groupBy { byId[it.groupId] }
+        .entries.sortedBy { (group, _) -> group == null || !repo.isLoose(group) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Taak verplaatsen naar") },
+        text = {
+            LazyColumn(modifier = Modifier.heightIn(max = 400.dp)) {
+                when {
+                    lists == null -> Unit
+                    lists.orEmpty().none { it.id == currentListId } ->
+                        item { Text("Deze taak staat in een lijst die je niet mag wijzigen.", style = MaterialTheme.typography.bodyMedium) }
+                    sections.isEmpty() ->
+                        item { Text("Er is nog geen andere lijst.", style = MaterialTheme.typography.bodyMedium) }
+                    else -> for ((group, inGroup) in sections) {
+                        if (group != null && !repo.isLoose(group)) {
+                            item(key = "g${group.id}") {
+                                Text(
+                                    group.title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
+                                )
+                            }
+                        }
+                        items(inGroup, key = { it.id }) { list -> PickRow(Icons.AutoMirrored.Outlined.List, list.title) { onPick(list.id) } }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Annuleren") } },
+    )
+}
+
 @Composable
 private fun PickRow(icon: ImageVector, label: String, onClick: () -> Unit) {
     Row(

@@ -327,6 +327,23 @@ class TodoRepository(
         reminders.schedule(id, atEpochSecond)
     }
 
+    /**
+     * To the top of another list, as a new task would go; the card follows on the next push.
+     * A queued UPDATE is put behind the move, so it reaches the card on the board it is on by then.
+     */
+    suspend fun moveTask(id: Long, listId: Long) {
+        val task = dao.task(id) ?: return
+        if (task.listId == listId) return
+        dao.updateTask(task.copy(listId = listId, order = (dao.minOrder(listId) ?: 1) - 1))
+        if (dao.pendingOfKind(id, OutboxEntity.Kind.TASK_MOVE) == 0) {
+            val updateQueued = dao.pendingOfKind(id, OutboxEntity.Kind.UPDATE) > 0
+            dao.dropPending(id, OutboxEntity.Kind.UPDATE)
+            dao.enqueue(OutboxEntity(kind = OutboxEntity.Kind.TASK_MOVE, rowId = id))
+            if (updateQueued) dao.enqueue(OutboxEntity(kind = OutboxEntity.Kind.UPDATE, rowId = id))
+        }
+        scheduler.kick()
+    }
+
     /** Hidden at once; reaches the server only after the undo window. */
     suspend fun delete(id: Long) {
         val task = dao.task(id) ?: return

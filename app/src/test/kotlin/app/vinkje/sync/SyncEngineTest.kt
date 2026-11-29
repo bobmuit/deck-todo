@@ -51,6 +51,11 @@ class FakeDeck : Dispatcher() {
                 val id = nextCard++; cards[id] = stack to title; stamp++
                 MockResponse().setBody(card(id))
             }
+            m == "PUT" && Regex("boards/1/stacks/(\\d+)/cards/(\\d+)").matches(p) -> {
+                val id = p.substringAfterLast('/').toLong()
+                cards[id] = p.split('/')[3].toLong() to cards[id]!!.second; stamp++
+                MockResponse().setBody(card(id))
+            }
             m == "GET" && Regex("boards/1/stacks/\\d+/cards/(\\d+)").matches(p) ->
                 if (cardGetStatus != 200) MockResponse().setResponseCode(cardGetStatus) else MockResponse().setBody(card(p.substringAfterLast('/').toLong()))
             else -> MockResponse().setResponseCode(500).setBody("unexpected $m $p")
@@ -181,6 +186,21 @@ class SyncEngineTest {
         deck.cardGetStatus = 200
         engine().run()
         assertEquals(listOf("melk", "kaas"), deck.cards.values.map { it.second })
+        assertTrue(dao.ops.isEmpty(), dao.ops.toString())
+    }
+
+    @Test
+    fun `a task moved to another list moves its card to that stack`() = runBlocking {
+        deck.stacks[25] = "Bakker"
+        deck.cards[800] = 24L to "brood"; deck.stamp++
+        engine().run()
+        val bakker = dao.lists.single { it.serverId == 25L }.id
+        val brood = dao.tasks.single()
+        dao.updateTask(brood.copy(listId = bakker))
+        dao.enqueue(OutboxEntity(kind = OutboxEntity.Kind.TASK_MOVE, rowId = brood.id))
+        engine().run()
+        assertEquals(25L, deck.cards[800]!!.first)
+        assertEquals(bakker, dao.tasks.single().listId, "the pull keeps it in the new list")
         assertTrue(dao.ops.isEmpty(), dao.ops.toString())
     }
 }
