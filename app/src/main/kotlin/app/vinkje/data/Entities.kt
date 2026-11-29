@@ -135,12 +135,12 @@ data class OutboxEntity(
 ) {
     enum class Kind {
         // Tasks. The names predate lists and groups in the queue and are stored, so they stay.
-        CREATE, UPDATE, DELETE,
+        CREATE, UPDATE, DELETE, TASK_MOVE,
         LIST_CREATE, LIST_UPDATE, LIST_DELETE, LIST_MOVE,
         GROUP_CREATE, GROUP_UPDATE, GROUP_DELETE, SHARE, UNSHARE;
 
         companion object {
-            val TASK = listOf(CREATE, UPDATE, DELETE)
+            val TASK = listOf(CREATE, UPDATE, DELETE, TASK_MOVE)
             val LIST = listOf(LIST_CREATE, LIST_UPDATE, LIST_DELETE, LIST_MOVE)
             val GROUP = listOf(GROUP_CREATE, GROUP_UPDATE, GROUP_DELETE, SHARE, UNSHARE)
         }

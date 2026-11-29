@@ -14,7 +14,7 @@ class RefusalTest {
 
     @Test
     fun `a refused edit lets the server's version come back`() {
-        for (kind in listOf(Kind.UPDATE, Kind.LIST_UPDATE, Kind.LIST_MOVE, Kind.LIST_DELETE, Kind.GROUP_UPDATE, Kind.GROUP_DELETE, Kind.SHARE, Kind.UNSHARE)) {
+        for (kind in listOf(Kind.UPDATE, Kind.TASK_MOVE, Kind.LIST_UPDATE, Kind.LIST_MOVE, Kind.LIST_DELETE, Kind.GROUP_UPDATE, Kind.GROUP_DELETE, Kind.SHARE, Kind.UNSHARE)) {
             for (status in listOf(403, 404)) assertEquals(Refusal.REFETCH, refusal(kind, status), "$kind $status")
         }
     }

@@ -84,6 +84,10 @@ to a stack on another board moves it; Deck carries labels over by title (creatin
 `Belangrijk` there if needed) and keeps assignees. The new stack's id is stored on the
 queued move, so a sync cut short halfway carries on instead of starting over.
 
+A long press on a task opens To Do's menu: Mijn dag, belangrijk, voltooid, verplaatsen
+naar een andere lijst, verwijderen. A task moved to a list in another group goes the same
+way, one card PUT to the new stack; it lands on top of that list.
+
 Sharing a group adds someone with edit, share and manage rights: Deck needs manage to
 add or rename lists, and the two of us are equals. Finding people needs the server.
 

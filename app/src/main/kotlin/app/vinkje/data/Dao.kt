@@ -33,7 +33,7 @@ private const val VISIBLE = """FROM tasks t JOIN lists l ON l.id = t.listId JOIN
     WHERE NOT t.deleted AND NOT l.deleted AND NOT g.deleted AND NOT g.hidden"""
 
 /** Outbox kinds for one table, as SQL; the enum is stored by name. */
-private const val TASK_OPS = "('CREATE', 'UPDATE', 'DELETE')"
+private const val TASK_OPS = "('CREATE', 'UPDATE', 'DELETE', 'TASK_MOVE')"
 private const val LIST_OPS = "('LIST_CREATE', 'LIST_UPDATE', 'LIST_DELETE', 'LIST_MOVE')"
 private const val GROUP_OPS = "('GROUP_CREATE', 'GROUP_UPDATE', 'GROUP_DELETE', 'SHARE', 'UNSHARE')"
 
