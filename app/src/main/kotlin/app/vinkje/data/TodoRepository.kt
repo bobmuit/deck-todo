@@ -13,6 +13,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import app.vinkje.deck.DeckClient
 import app.vinkje.deck.User
@@ -259,8 +261,9 @@ class TodoRepository(
     /**
      * Ticks a task off. A repeating task hands its rule to a fresh copy with the next due
      * date (and the reminder moved along), as To Do does; the returned [Completion] undoes both.
+     * One at a time: a double tap must not let both taps see the task open and spawn two copies.
      */
-    suspend fun complete(id: Long): Completion? {
+    suspend fun complete(id: Long): Completion? = completing.withLock {
         val task = dao.task(id) ?: return null
         if (task.doneEpochSecond != null) return null
         val body = TaskBodyCodec.parse(task.description)
@@ -279,8 +282,10 @@ class TodoRepository(
                 description = if (next != null) TaskBodyCodec.format(next.completedBody) else it.description,
             )
         }
-        return Completion(id, task.description, spawned, next?.due)
+        Completion(id, task.description, spawned, next?.due)
     }
+
+    private val completing = Mutex()
 
     suspend fun undoComplete(c: Completion) {
         c.spawnedId?.let { discard(it) }
