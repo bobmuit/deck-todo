@@ -138,9 +138,9 @@ class SyncEngine(
                 try {
                     when (op.kind) {
                         OutboxEntity.Kind.CREATE -> done = pushCreate(op.rowId)
-                        OutboxEntity.Kind.UPDATE -> pushUpdate(op.rowId)
+                        OutboxEntity.Kind.UPDATE -> done = pushUpdate(op.rowId)
                         OutboxEntity.Kind.DELETE -> pushDelete(op.rowId)
-                        OutboxEntity.Kind.TASK_MOVE -> pushTaskMove(op.rowId)
+                        OutboxEntity.Kind.TASK_MOVE -> done = pushTaskMove(op.rowId)
                         OutboxEntity.Kind.LIST_CREATE -> done = pushListCreate(op.rowId)
                         OutboxEntity.Kind.LIST_UPDATE -> pushListUpdate(op.rowId)
                         OutboxEntity.Kind.LIST_DELETE -> pushListDelete(op.rowId)
@@ -209,6 +209,13 @@ class SyncEngine(
         return Target(group, group.serverId ?: return null, list.serverId ?: return null)
     }
 
+    /** Whether [target] is null only because the task's list or group still waits for its own create. */
+    private suspend fun awaitsTarget(task: TaskEntity): Boolean {
+        val list = dao.listNow(task.listId)?.takeIf { !it.deleted } ?: return false
+        val group = dao.group(list.homeGroupId)?.takeIf { !it.deleted } ?: return false
+        return list.serverId == null || group.serverId == null
+    }
+
     /** Returns false while the task's list or group still waits for its own create. */
     private suspend fun pushCreate(taskId: Long): Boolean {
         val task = dao.task(taskId) ?: return true
@@ -247,10 +254,11 @@ class SyncEngine(
         return true
     }
 
-    private suspend fun pushUpdate(taskId: Long) {
-        val task = dao.task(taskId) ?: return
-        val serverId = task.serverId ?: return // still waiting for its CREATE
-        val t = target(task) ?: return
+    /** Returns false while the task's list or group still waits for its own create. */
+    private suspend fun pushUpdate(taskId: Long): Boolean {
+        val task = dao.task(taskId) ?: return true
+        val serverId = task.serverId ?: return true // still waiting for its CREATE
+        val t = target(task) ?: return !awaitsTarget(task)
         val server = client.card(t.boardId, t.stackId, serverId)
         val remote = server.toState(t.group.importantLabelId)
         val local = task.toState()
@@ -278,22 +286,29 @@ class SyncEngine(
         val changed = fieldsChanged || merged.important != remote.important || merged.assignees != remote.assignees
         val final = if (changed) client.card(t.boardId, t.stackId, serverId) else server
         writeBack(task, merged, final) { it }
+        return true
     }
 
     /**
      * A task to another list: a PUT moves the card to the stack, and board, in its URL. As
      * with a list's cards in [pushListMove], Deck carries labels over by title and keeps assignees.
+     * Returns false while the new list or its group still waits for its own create.
      */
-    private suspend fun pushTaskMove(taskId: Long) {
-        val task = dao.task(taskId)?.takeIf { !it.deleted } ?: return
-        val serverId = task.serverId ?: return // its CREATE goes to the new list
-        val t = target(task) ?: return
+    private suspend fun pushTaskMove(taskId: Long): Boolean {
+        val task = dao.task(taskId)?.takeIf { !it.deleted } ?: return true
+        val serverId = task.serverId ?: return true // its CREATE goes to the new list
+        val t = target(task) ?: return !awaitsTarget(task)
         val card = client.card(t.boardId, t.stackId, serverId)
-        if (card.stackId == t.stackId) return // a create in flight already took it there
-        client.moveCard(card.copy(order = task.order), t.boardId, t.stackId)
-        // Both boards changed; the pull fetches them whatever their ETags say.
-        val from = dao.listByServerId(card.stackId)?.let { dao.group(it.homeGroupId) }
-        listOfNotNull(from, t.group).forEach { dao.setGroupEtag(it.id, "") }
+        if (card.stackId != t.stackId) { // else a create in flight already took it there
+            client.moveCard(card.copy(order = task.order), t.boardId, t.stackId)
+            // Both boards changed; the pull fetches them whatever their ETags say.
+            val from = dao.listByServerId(card.stackId)?.let { dao.group(it.homeGroupId) }
+            listOfNotNull(from, t.group).forEach { dao.setGroupEtag(it.id, "") }
+        }
+        // Moved again while this was in flight: the in-flight op suppressed queueing a move.
+        val fresh = dao.task(taskId)?.takeIf { !it.deleted } ?: return true
+        if (fresh.listId != task.listId && dao.pendingOfKind(taskId, OutboxEntity.Kind.TASK_MOVE) <= 1) dao.queueMove(taskId)
+        return true
     }
 
     // ---------------------------------------------------------------- push: lists and groups
