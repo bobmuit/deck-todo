@@ -1,5 +1,6 @@
 package app.vinkje.sync
 
+import app.vinkje.data.ListEntity
 import app.vinkje.data.OutboxEntity
 import app.vinkje.data.Session
 import app.vinkje.data.TaskEntity
@@ -201,6 +202,63 @@ class SyncEngineTest {
         engine().run()
         assertEquals(25L, deck.cards[800]!!.first)
         assertEquals(bakker, dao.tasks.single().listId, "the pull keeps it in the new list")
+        assertTrue(dao.ops.isEmpty(), dao.ops.toString())
+    }
+
+    @Test
+    fun `a task moved again while its first move was in flight ends up where it was moved last`() = runBlocking {
+        deck.stacks[25] = "Bakker"; deck.stacks[26] = "Markt"
+        deck.cards[800] = 24L to "brood"; deck.stamp++
+        engine().run()
+        val bakker = dao.lists.single { it.serverId == 25L }.id
+        val markt = dao.lists.single { it.serverId == 26L }.id
+        val brood = dao.tasks.single()
+        dao.updateTask(brood.copy(listId = bakker))
+        dao.enqueue(OutboxEntity(kind = OutboxEntity.Kind.TASK_MOVE, rowId = brood.id))
+        // The second move finds a TASK_MOVE queued, so it queues none of its own.
+        val movedAgain = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val r = deck.dispatch(request)
+                if (request.method == "PUT") runBlocking { dao.updateTask(dao.task(brood.id)!!.copy(listId = markt)) }
+                return r
+            }
+        }
+        server.dispatcher = movedAgain
+        engine().run()
+        server.dispatcher = deck
+        engine().run()
+        assertEquals(26L, deck.cards[800]!!.first)
+        assertEquals(markt, dao.tasks.single().listId)
+        assertTrue(dao.ops.isEmpty(), dao.ops.toString())
+    }
+
+    @Test
+    fun `a task moved to a list Deck does not have yet waits for that list`() = runBlocking {
+        deck.cards[800] = 24L to "brood"; deck.stamp++
+        engine().run()
+        val group = dao.groups.single().id
+        val markt = dao.insertList(ListEntity(serverId = null, groupId = group, title = "Markt", order = 1))
+        dao.enqueue(OutboxEntity(kind = OutboxEntity.Kind.LIST_CREATE, rowId = markt))
+        val brood = dao.tasks.single()
+        dao.updateTask(brood.copy(listId = markt, title = "bruin brood"))
+        dao.enqueue(OutboxEntity(kind = OutboxEntity.Kind.TASK_MOVE, rowId = brood.id))
+        dao.enqueue(OutboxEntity(kind = OutboxEntity.Kind.UPDATE, rowId = brood.id))
+        val refused = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse =
+                if (request.method == "POST" && request.path!!.endsWith("/stacks")) MockResponse().setResponseCode(403).setBody("""{"status":403,"message":"nope"}""")
+                else deck.dispatch(request)
+        }
+        server.dispatcher = refused
+        engine().run()
+        assertEquals(markt, dao.tasks.single().listId, "the pull keeps it in the new list")
+        assertEquals(setOf(OutboxEntity.Kind.LIST_CREATE, OutboxEntity.Kind.TASK_MOVE, OutboxEntity.Kind.UPDATE), dao.ops.map { it.kind }.toSet())
+
+        server.dispatcher = deck
+        clock += RETRY
+        engine().run()
+        val stack = dao.lists.single { it.id == markt }.serverId!!
+        assertEquals(stack, deck.cards[800]!!.first)
+        assertEquals(markt, dao.tasks.single().listId)
         assertTrue(dao.ops.isEmpty(), dao.ops.toString())
     }
 }

@@ -335,12 +335,7 @@ class TodoRepository(
         val task = dao.task(id) ?: return
         if (task.listId == listId) return
         dao.updateTask(task.copy(listId = listId, order = (dao.minOrder(listId) ?: 1) - 1))
-        if (dao.pendingOfKind(id, OutboxEntity.Kind.TASK_MOVE) == 0) {
-            val updateQueued = dao.pendingOfKind(id, OutboxEntity.Kind.UPDATE) > 0
-            dao.dropPending(id, OutboxEntity.Kind.UPDATE)
-            dao.enqueue(OutboxEntity(kind = OutboxEntity.Kind.TASK_MOVE, rowId = id))
-            if (updateQueued) dao.enqueue(OutboxEntity(kind = OutboxEntity.Kind.UPDATE, rowId = id))
-        }
+        if (dao.pendingOfKind(id, OutboxEntity.Kind.TASK_MOVE) == 0) dao.queueMove(id)
         scheduler.kick()
     }
 

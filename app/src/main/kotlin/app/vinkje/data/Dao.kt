@@ -173,6 +173,15 @@ interface TodoDao {
         if (queued == 0) enqueue(OutboxEntity(kind = OutboxEntity.Kind.UPDATE, rowId = id))
     }
 
+    /** Queues a TASK_MOVE, moving a queued UPDATE after it: that one goes to the card's new stack. */
+    @Transaction
+    suspend fun queueMove(id: Long) {
+        val updateQueued = pendingOfKind(id, OutboxEntity.Kind.UPDATE) > 0
+        dropPending(id, OutboxEntity.Kind.UPDATE)
+        enqueue(OutboxEntity(kind = OutboxEntity.Kind.TASK_MOVE, rowId = id))
+        if (updateQueued) enqueue(OutboxEntity(kind = OutboxEntity.Kind.UPDATE, rowId = id))
+    }
+
     /**
      * A rename (or reorder) of a list: the push sends the row as it then is, so one queued
      * LIST_UPDATE covers any number of edits. One is queued even behind a LIST_CREATE: the
