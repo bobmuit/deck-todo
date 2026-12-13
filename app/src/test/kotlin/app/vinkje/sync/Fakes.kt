@@ -52,6 +52,7 @@ class FakeDao : TodoDao {
     override fun list(id: Long): Flow<ListEntity?> = TODO()
     override fun groupFlow(id: Long): Flow<GroupEntity?> = TODO()
     override fun tasks(listId: Long): Flow<List<TaskEntity>> = TODO()
+    override fun loyaltyCards(listId: Long): Flow<List<TaskEntity>> = TODO()
     override fun taskFlow(id: Long): Flow<TaskEntity?> = TODO()
     override fun myDay(today: String, since: Long): Flow<List<SmartTask>> = TODO()
     override fun important(since: Long): Flow<List<SmartTask>> = TODO()
@@ -83,11 +84,11 @@ class FakeDao : TodoDao {
     override suspend fun groupCount(): Int = TODO()
     override suspend fun maxPinned(): Int? = TODO()
 
-    override suspend fun insertTask(task: TaskEntity): Long {
+    override suspend fun insertTaskRow(task: TaskEntity): Long {
         check(task.serverId == null || tasks.none { it.serverId == task.serverId }) { "unique serverId" }
         val t = task.copy(id = nextId++); tasks += t; return t.id
     }
-    override suspend fun updateTask(task: TaskEntity) { tasks.replaceAll { if (it.id == task.id) task else it } }
+    override suspend fun updateTaskRow(task: TaskEntity) { tasks.replaceAll { if (it.id == task.id) task else it } }
     override suspend fun deleteTask(id: Long) { tasks.removeAll { it.id == id } }
     override suspend fun upsertGroup(group: GroupEntity): Long =
         if (group.id == 0L) insertGroup(group) else { updateGroup(group); -1 }

@@ -18,6 +18,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import app.vinkje.deck.DeckClient
 import app.vinkje.deck.User
+import app.vinkje.domain.Barcode
 import app.vinkje.domain.DeckConventions
 import app.vinkje.domain.HomeLayout
 import app.vinkje.domain.Recurrence
@@ -65,6 +66,7 @@ class TodoRepository(
     fun list(id: Long) = dao.list(id)
     fun group(id: Long) = dao.groupFlow(id)
     fun tasks(listId: Long) = dao.tasks(listId)
+    fun loyaltyCards(listId: Long) = dao.loyaltyCards(listId)
     fun task(id: Long) = dao.taskFlow(id)
     fun pendingCount() = dao.pendingCount()
     fun writableLists() = dao.writableLists()
@@ -257,6 +259,10 @@ class TodoRepository(
         scheduler.kick()
         return id
     }
+
+    /** Loyalty cards go to Deck as cards with a `Streepjescode` footer, so both phones see them. */
+    suspend fun addLoyaltyCard(listId: Long, name: String, code: Barcode): Long =
+        addTask(listId, name, description = TaskBodyCodec.format(TaskBody().withBarcode(code)))
 
     /**
      * Ticks a task off. A repeating task hands its rule to a fresh copy with the next due

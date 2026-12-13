@@ -42,6 +42,7 @@ is a regression.
 | Task | Card (`done`, `duedate`, assignees) |
 | Important | Label `Belangrijk` |
 | Note, steps, recurrence | Card description: note, `- [ ]` checkboxes, and a `---` footer with `Herhaling: <RRULE>` |
+| Loyalty card | Card whose footer holds `Streepjescode: <ZXing format> <value>`; shown above the list, never as a task |
 | Due date | `duedate` at 23:59 local time, so Deck web does not flag it overdue on the day itself |
 | My Day, reminders | Per user, on the phone only (Room columns that are never synced) |
 
@@ -90,6 +91,18 @@ way, one card PUT to the new stack; it lands on top of that list.
 
 Sharing a group adds someone with edit, share and manage rights: Deck needs manage to
 add or rename lists, and the two of us are equals. Finding people needs the server.
+
+## Loyalty cards
+
+"Klantenkaarten" in a list's menu puts barcodes (a bonuskaart, say) at the top of that
+list: one card fills the width, more scroll sideways, and a tap shows them full screen at
+full brightness, swiping between them. Add one by scanning it with Google's code scanner
+(no camera permission; it comes with Play services) or by typing the number, where 13
+digits make an EAN-13 and anything else a Code 128.
+
+Deck has no place for settings on a stack, so each one is a card in the stack, synced and
+shared like any task; Deck web shows it as a card. Vinkje versions before this one show
+it as a task. A list without cards looks as it always did.
 
 ## Sharing: assigning and the other person's changes
 

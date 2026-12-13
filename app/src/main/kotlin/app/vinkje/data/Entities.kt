@@ -6,6 +6,7 @@ import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import app.vinkje.domain.DeckConventions
+import app.vinkje.domain.TaskBodyCodec
 
 /*
  * The local database is the source of truth for the UI. Every row has a local id
@@ -117,7 +118,17 @@ data class TaskEntity(
      */
     val myDay: String? = null,
     val reminderEpochSecond: Long? = null,
+    /**
+     * The footer's `Streepjescode` (see TaskBody.barcode), copied out of [description] on every
+     * write by [TodoDao.insertTask]/[TodoDao.updateTask]. Non-null makes this card a loyalty card,
+     * shown at the top of its list and kept out of every task query.
+     */
+    val barcode: String? = null,
 )
+
+/** [TaskEntity.barcode] recomputed from the description. */
+fun TaskEntity.withDerived(): TaskEntity =
+    copy(barcode = TaskBodyCodec.parse(description).barcode?.format())
 
 /**
  * One change still to be pushed. [rowId] is a task, list or group id, by [kind]. The

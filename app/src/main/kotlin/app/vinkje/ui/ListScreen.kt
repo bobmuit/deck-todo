@@ -102,6 +102,8 @@ import java.util.Locale
 fun ListScreen(repo: TodoRepository, listId: Long, onBack: () -> Unit, onOpenTask: (Long) -> Unit) {
     val list by repo.list(listId).collectAsStateWithLifecycle(null)
     val tasks by repo.tasks(listId).collectAsStateWithLifecycle(null)
+    val cards by repo.loyaltyCards(listId).collectAsStateWithLifecycle(null)
+    var showingCard by remember { mutableStateOf<Int?>(null) }
     val groupId = list?.groupId
     val group by remember(groupId) { groupId?.let(repo::group) ?: flowOf(null) }.collectAsStateWithLifecycle(null)
     val snackbar = remember { SnackbarHostState() }
@@ -124,6 +126,7 @@ fun ListScreen(repo: TodoRepository, listId: Long, onBack: () -> Unit, onOpenTas
                     val items = buildList {
                         if (list != null) add("pin" to if (list?.pinned != null) "Losmaken van startscherm" else "Vastpinnen op startscherm")
                         if (group?.canEdit == true && doneCount > 0) add("clearDone" to "Voltooide taken verwijderen")
+                        if (group?.canEdit == true) add("cards" to "Klantenkaarten")
                         if (group?.canManage == true) addAll(listOf("rename" to "Naam wijzigen", "move" to "Verplaatsen naar groep", "delete" to "Lijst verwijderen"))
                     }
                     if (items.isNotEmpty()) {
@@ -145,11 +148,23 @@ fun ListScreen(repo: TodoRepository, listId: Long, onBack: () -> Unit, onOpenTas
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = { AddTaskBar(onAdd = { title -> scope.launch { added = repo.addTask(listId, title) } }) },
     ) { padding ->
-        TaskColumn(repo, tasks, snackbar, onOpenTask, Modifier.padding(padding), reveal = added)
+        // Drawn once the cards are known too: a header that showed up later would sit above
+        // the row the list keeps in view, out of sight.
+        val shownCards = cards.orEmpty()
+        TaskColumn(
+            repo, tasks?.takeIf { cards != null }, snackbar, onOpenTask, Modifier.padding(padding), reveal = added,
+            header = if (shownCards.isEmpty()) null else { { LoyaltyCardStrip(shownCards) { showingCard = it } } },
+        )
+    }
+
+    showingCard?.let { start ->
+        if (cards.isNullOrEmpty()) showingCard = null
+        else LoyaltyCardViewer(cards.orEmpty(), start, onDismiss = { showingCard = null })
     }
 
     val current = list ?: return
     when (dialog) {
+        "cards" -> LoyaltyCardsDialog(repo, listId, cards.orEmpty(), group?.sharedWith, onDismiss = { dialog = null })
         "rename" -> NameDialog("Lijst hernoemen", initial = current.title, onDismiss = { dialog = null }) { title ->
             dialog = null
             scope.launch { repo.renameList(listId, title) }
@@ -212,6 +227,7 @@ fun TaskColumn(
     sectionOf: ((TaskEntity) -> String)? = null,
     emptyText: String? = null,
     reveal: Long? = null,
+    header: (@Composable () -> Unit)? = null,
 ) {
     val tasks = loaded.orEmpty()
     // A just-ticked task stays in place for a moment with its check visible, then moves
@@ -311,8 +327,8 @@ fun TaskColumn(
     var revealed by remember { mutableStateOf<Long?>(null) }
     LaunchedEffect(reveal, open) {
         if (reveal == null || reveal == revealed) return@LaunchedEffect
-        // Its index in the LazyColumn below, past the section headings before it.
-        var index = 0
+        // Its index in the LazyColumn below, past the header and section headings before it.
+        var index = if (header != null) 1 else 0
         for (section in if (sectionOf == null) listOf(open) else open.groupBy(sectionOf).values) {
             if (sectionOf != null) index++
             val i = section.indexOfFirst { it.id == reveal }
@@ -329,6 +345,12 @@ fun TaskColumn(
         }
     }
 
+    // A first card added while at the top: show it rather than keep the top task in place.
+    val hasHeader = header != null
+    LaunchedEffect(hasHeader) {
+        if (hasHeader && listState.firstVisibleItemIndex <= 1 && listState.firstVisibleItemScrollOffset == 0) listState.scrollToItem(0)
+    }
+
     if (loaded == null) return
     LazyColumn(
         state = listState,
@@ -336,6 +358,7 @@ fun TaskColumn(
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
+        if (header != null) item(key = "header") { header() }
         if (open.isEmpty() && done.isEmpty() && emptyText != null) {
             item(key = "empty") {
                 Text(emptyText, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp))

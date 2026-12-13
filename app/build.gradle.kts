@@ -89,6 +89,8 @@ dependencies {
     implementation(libs.compose.material.icons)
     implementation(libs.browser)
     implementation(libs.reorderable)
+    implementation(libs.zxing.core)
+    implementation(libs.code.scanner)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(platform(libs.compose.bom))

@@ -30,7 +30,7 @@ data class SmartCounts(val myDay: Int, val important: Int, val planned: Int, val
 
 /** Tasks the smart lists can see: not deleted, in a group that is not hidden on this phone. */
 private const val VISIBLE = """FROM tasks t JOIN lists l ON l.id = t.listId JOIN groups g ON g.id = l.groupId
-    WHERE NOT t.deleted AND NOT l.deleted AND NOT g.deleted AND NOT g.hidden"""
+    WHERE NOT t.deleted AND t.barcode IS NULL AND NOT l.deleted AND NOT g.deleted AND NOT g.hidden"""
 
 /** Outbox kinds for one table, as SQL; the enum is stored by name. */
 private const val TASK_OPS = "('CREATE', 'UPDATE', 'DELETE', 'TASK_MOVE')"
@@ -49,7 +49,7 @@ interface TodoDao {
 
     @Query(
         """SELECT l.id, l.groupId, l.title, l.`order`, l.position, l.pinned,
-           (SELECT COUNT(*) FROM tasks t WHERE t.listId = l.id AND t.doneEpochSecond IS NULL AND NOT t.deleted) AS openCount
+           (SELECT COUNT(*) FROM tasks t WHERE t.listId = l.id AND t.doneEpochSecond IS NULL AND NOT t.deleted AND t.barcode IS NULL) AS openCount
            FROM lists l WHERE NOT l.deleted ORDER BY l.`order`, l.id"""
     )
     fun listsWithCounts(): Flow<List<ListWithCount>>
@@ -62,10 +62,14 @@ interface TodoDao {
 
     /** Open tasks first in Deck order, then done ones newest first, as in To Do. */
     @Query(
-        """SELECT * FROM tasks WHERE listId = :listId AND NOT deleted
+        """SELECT * FROM tasks WHERE listId = :listId AND NOT deleted AND barcode IS NULL
            ORDER BY doneEpochSecond IS NOT NULL, `order`, id"""
     )
     fun tasks(listId: Long): Flow<List<TaskEntity>>
+
+    /** The list's loyalty cards, shown above its tasks. */
+    @Query("SELECT * FROM tasks WHERE listId = :listId AND NOT deleted AND barcode IS NOT NULL ORDER BY `order`, id")
+    fun loyaltyCards(listId: Long): Flow<List<TaskEntity>>
 
     @Query("SELECT * FROM tasks WHERE id = :id")
     fun taskFlow(id: Long): Flow<TaskEntity?>
@@ -120,10 +124,10 @@ interface TodoDao {
     @Query("SELECT * FROM groups") suspend fun allGroups(): List<GroupEntity>
     @Query("SELECT * FROM tasks WHERE listId = :listId") suspend fun tasksOf(listId: Long): List<TaskEntity>
     @Query("SELECT * FROM tasks WHERE reminderEpochSecond IS NOT NULL AND doneEpochSecond IS NULL AND NOT deleted") suspend fun tasksWithReminder(): List<TaskEntity>
-    @Query("SELECT * FROM tasks WHERE listId = :listId AND doneEpochSecond IS NOT NULL AND NOT deleted") suspend fun doneTasks(listId: Long): List<TaskEntity>
+    @Query("SELECT * FROM tasks WHERE listId = :listId AND doneEpochSecond IS NOT NULL AND NOT deleted AND barcode IS NULL") suspend fun doneTasks(listId: Long): List<TaskEntity>
     @Query("UPDATE tasks SET myDay = :day WHERE id = :id") suspend fun setMyDay(id: Long, day: String?)
     @Query("UPDATE tasks SET reminderEpochSecond = :at WHERE id = :id") suspend fun setReminder(id: Long, at: Long?)
-    @Query("SELECT MIN(`order`) FROM tasks WHERE listId = :listId AND doneEpochSecond IS NULL") suspend fun minOrder(listId: Long): Int?
+    @Query("SELECT MIN(`order`) FROM tasks WHERE listId = :listId AND doneEpochSecond IS NULL AND barcode IS NULL") suspend fun minOrder(listId: Long): Int?
     @Query("SELECT MAX(`order`) FROM lists WHERE groupId = :groupId AND NOT deleted") suspend fun maxListOrder(groupId: Long): Int?
     @Query("SELECT * FROM groups WHERE title = :title AND ownerUid = :uid AND NOT deleted ORDER BY id LIMIT 1") suspend fun ownedGroupTitled(title: String, uid: String): GroupEntity?
     @Query("SELECT COUNT(*) FROM groups") suspend fun groupCount(): Int
@@ -131,8 +135,10 @@ interface TodoDao {
 
     // --- writes ---
 
-    @Insert suspend fun insertTask(task: TaskEntity): Long
-    @Update suspend fun updateTask(task: TaskEntity)
+    @Insert suspend fun insertTaskRow(task: TaskEntity): Long
+    @Update suspend fun updateTaskRow(task: TaskEntity)
+    suspend fun insertTask(task: TaskEntity): Long = insertTaskRow(task.withDerived())
+    suspend fun updateTask(task: TaskEntity) = updateTaskRow(task.withDerived())
     @Query("DELETE FROM tasks WHERE id = :id") suspend fun deleteTask(id: Long)
     @Upsert suspend fun upsertGroup(group: GroupEntity): Long
     @Upsert suspend fun upsertList(list: ListEntity): Long
