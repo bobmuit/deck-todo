@@ -32,11 +32,18 @@ data class TaskBody(
     fun withRecurrence(rule: Recurrence?): TaskBody =
         copy(meta = if (rule == null) meta - KEY_RECURRENCE else meta + (KEY_RECURRENCE to rule.format()))
 
+    /** Set on a loyalty card: a card in the stack that the list shows as a barcode, not as a task. */
+    val barcode: Barcode? get() = meta[KEY_BARCODE]?.let(Barcode::parse)
+
+    fun withBarcode(code: Barcode?): TaskBody =
+        copy(meta = if (code == null) meta - KEY_BARCODE else meta + (KEY_BARCODE to code.format()))
+
     companion object {
         const val KEY_RECURRENCE = "Herhaling"
+        const val KEY_BARCODE = "Streepjescode"
 
         /** Only these keys are recognised in the footer, so a note that happens to end in `---` is left alone. */
-        val FOOTER_KEYS = setOf(KEY_RECURRENCE)
+        val FOOTER_KEYS = setOf(KEY_RECURRENCE, KEY_BARCODE)
     }
 }
 

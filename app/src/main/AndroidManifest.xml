@@ -26,6 +26,9 @@
             </intent-filter>
         </activity>
 
+        <!-- Lets Play services fetch the code scanner at install, not at the first scan. -->
+        <meta-data android:name="com.google.mlkit.vision.DEPENDENCIES" android:value="barcode_ui" />
+
         <receiver android:name=".reminders.ReminderReceiver" android:exported="false" />
         <receiver android:name=".changes.ChangesDismissedReceiver" android:exported="false" />
         <receiver android:name=".reminders.CompleteReceiver" android:exported="false" />

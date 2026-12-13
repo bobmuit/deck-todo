@@ -7,6 +7,7 @@ import app.vinkje.data.TaskEntity
 import app.vinkje.deck.DeckClient
 import app.vinkje.deck.DeckException
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -15,6 +16,7 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** A tiny Deck: board 1 with stack 24 "Boodschappen", and the endpoints a sync round calls. */
@@ -23,6 +25,7 @@ class FakeDeck : Dispatcher() {
     var cardGetStatus = 200
     var stacks = mutableMapOf(24L to "Boodschappen")
     val cards = mutableMapOf<Long, Pair<Long, String>>() // id -> stack, title
+    val descriptions = mutableMapOf<Long, String>()
     var nextCard = 900L
     var nextStack = 50L
     var stamp = 1000L
@@ -33,7 +36,9 @@ class FakeDeck : Dispatcher() {
         if (path.startsWith("/ocs/") || path.startsWith("/remote.php/")) return MockResponse().setResponseCode(404)
         val p = api(path)
         val m = request.method
-        fun card(id: Long) = cards[id]!!.let { (s, t) -> """{"id":$id,"title":"$t","stackId":$s,"order":0,"lastModified":$stamp}""" }
+        fun card(id: Long) = cards[id]!!.let { (s, t) ->
+            """{"id":$id,"title":"$t","description":${JsonPrimitive(descriptions[id] ?: "")},"stackId":$s,"order":0,"lastModified":$stamp}"""
+        }
         return when {
             m == "GET" && p == "boards" ->
                 MockResponse().setBody("""[{"id":1,"title":"Huis","owner":{"uid":"tom"},"permissions":{"PERMISSION_EDIT":true,"PERMISSION_MANAGE":true},"lastModified":1,"ETag":"e$stamp"}]""")
@@ -92,6 +97,18 @@ class SyncEngineTest {
     private suspend fun addOffline(listId: Long, title: String) {
         val id = dao.insertTask(TaskEntity(listId = listId, title = title, order = 0))
         dao.enqueue(OutboxEntity(kind = OutboxEntity.Kind.CREATE, rowId = id))
+    }
+
+    @Test
+    fun `a card with a barcode footer comes in as a loyalty card, not a task`() = runBlocking {
+        val list = synced()
+        deck.cards[800] = 24L to "Bonuskaart"; deck.descriptions[800] = "---\nStreepjescode: EAN_13 4006381333931"
+        deck.cards[801] = 24L to "melk"; deck.stamp++
+        engine().run()
+        val byTitle = dao.tasks.associateBy { it.title }
+        assertEquals("EAN_13 4006381333931", byTitle.getValue("Bonuskaart").barcode)
+        assertEquals(list, byTitle.getValue("Bonuskaart").listId)
+        assertNull(byTitle.getValue("melk").barcode)
     }
 
     @Test

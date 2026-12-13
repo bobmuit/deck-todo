@@ -557,7 +557,8 @@ class SyncEngine(
                         base = encodeBase(state),
                     )
                 val taskId = if (existing == null) dao.insertTask(row) else { dao.updateTask(row); existing.id }
-                if (seen != null && existing?.serverLastModified != card.lastModified) {
+                // A loyalty card is not a task: nobody needs to hear it was added or edited.
+                if (seen != null && state.body.barcode == null && existing?.serverLastModified != card.lastModified) {
                     Changes.kind(existing?.toState(), state, session.selfUid.value)?.let { kind ->
                         seen += SeenChange(taskId, card.id, kind, card.title, stack.title, Members.decode(group.members))
                     }
