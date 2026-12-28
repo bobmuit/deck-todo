@@ -88,6 +88,8 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import app.vinkje.data.TaskEntity
 import app.vinkje.data.TodoRepository
+import app.vinkje.deck.SpeechClient
+import app.vinkje.domain.SpokenItems
 import app.vinkje.sync.assigneeSet
 import app.vinkje.domain.TaskBodyCodec
 import java.time.Instant
@@ -99,7 +101,7 @@ import java.util.Locale
 /** One To Do list (a Deck stack). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ListScreen(repo: TodoRepository, listId: Long, onBack: () -> Unit, onOpenTask: (Long) -> Unit) {
+fun ListScreen(repo: TodoRepository, speech: SpeechClient?, listId: Long, onBack: () -> Unit, onOpenTask: (Long) -> Unit) {
     val list by repo.list(listId).collectAsStateWithLifecycle(null)
     val tasks by repo.tasks(listId).collectAsStateWithLifecycle(null)
     val cards by repo.loyaltyCards(listId).collectAsStateWithLifecycle(null)
@@ -111,6 +113,16 @@ fun ListScreen(repo: TodoRepository, listId: Long, onBack: () -> Unit, onOpenTas
     var menu by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf<String?>(null) }
     var added by remember { mutableStateOf<Long?>(null) }
+    fun say(message: String) {
+        scope.launch { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(message) }
+    }
+    val dictation = rememberDictation(speech, onError = ::say, onText = { text ->
+        // Each new task goes on top, so the last one spoken goes in first.
+        val ids = SpokenItems.split(text).asReversed().map { repo.addTask(listId, it) }
+        if (ids.isEmpty()) return@rememberDictation say(Dictation.NOTHING_HEARD)
+        added = ids.last()
+        scope.undoSnackbar(snackbar, if (ids.size == 1) "1 taak toegevoegd" else "${ids.size} taken toegevoegd") { repo.removeAdded(ids) }
+    })
     val doneCount = tasks.orEmpty().count { it.doneEpochSecond != null }
 
     Scaffold(
@@ -146,7 +158,13 @@ fun ListScreen(repo: TodoRepository, listId: Long, onBack: () -> Unit, onOpenTas
             )
         },
         snackbarHost = { SnackbarHost(snackbar) },
-        bottomBar = { AddTaskBar(onAdd = { title -> scope.launch { added = repo.addTask(listId, title) } }) },
+        bottomBar = {
+            AddTaskBar(
+                onAdd = { title -> scope.launch { added = repo.addTask(listId, title) } },
+                dictation = dictation,
+                onMicrophoneDenied = { say("Zonder toestemming voor de microfoon kan Vinkje niet luisteren") },
+            )
+        },
     ) { padding ->
         // Drawn once the cards are known too: a header that showed up later would sit above
         // the row the list keeps in view, out of sight.
@@ -543,21 +561,34 @@ private fun SwipeToDelete(onDelete: () -> Unit, modifier: Modifier = Modifier, c
 /**
  * Enter adds the task and keeps the keyboard open, so a shopping list goes in one go.
  * [trailing] is where a smart list shows (and lets you change) the list new tasks go to.
+ * [dictation] puts a microphone there instead, while the speech server answers and nothing
+ * is typed; once listening it stays until the text is in.
  */
 @Composable
-fun AddTaskBar(onAdd: (String) -> Unit, placeholder: String = "Taak toevoegen", trailing: (@Composable () -> Unit)? = null) {
+fun AddTaskBar(
+    onAdd: (String) -> Unit,
+    placeholder: String = "Taak toevoegen",
+    trailing: (@Composable () -> Unit)? = null,
+    dictation: Dictation? = null,
+    onMicrophoneDenied: () -> Unit = {},
+) {
     var text by rememberSaveable { mutableStateOf("") }
     fun submit() {
         if (text.isNotBlank()) onAdd(text)
         text = ""
     }
+    val speaking = dictation?.state ?: Dictation.State.IDLE
+    val microphone: (@Composable () -> Unit)? =
+        if (dictation != null && (speaking != Dictation.State.IDLE || (dictation.available && text.isEmpty()))) {
+            { DictationButton(dictation, onMicrophoneDenied) }
+        } else null
     Surface(tonalElevation = 3.dp, modifier = Modifier.fillMaxWidth().imePadding()) {
         TextField(
             value = text,
             onValueChange = { text = it },
-            placeholder = { Text(placeholder) },
+            placeholder = { Text(if (speaking == Dictation.State.LISTENING) "Luistert…" else placeholder) },
             leadingIcon = { Icon(Icons.Filled.Add, contentDescription = null) },
-            trailingIcon = trailing,
+            trailingIcon = trailing ?: microphone,
             singleLine = true,
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { submit() }),

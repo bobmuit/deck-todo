@@ -104,6 +104,27 @@ Deck has no place for settings on a stack, so each one is a card in the stack, s
 shared like any task; Deck web shows it as a card. Vinkje versions before this one show
 it as a task. A list without cards looks as it always did.
 
+## Speech input
+
+A list's "Taak toevoegen" bar shows a microphone while the server offers speech input and
+nothing is typed. Tap, say "melk, eieren en brood", tap again: three tasks, with undo.
+Listening stops by itself after a minute, and leaving the screen throws the recording away.
+Fixed rules cut the text into tasks (`domain/SpokenItems.kt`). Without a connection, or
+without speech input on the server, the button is not there and typing works as always.
+
+Speech input is optional and not part of Nextcloud. The app looks for three routes on the
+same address as Nextcloud, to be added in the reverse proxy in front of a
+[speaches](https://github.com/speaches-ai/speaches) server with the model
+`Systran/faster-whisper-large-v3`. All three get the Nextcloud login name and app password
+as Basic auth; have the proxy check those against Nextcloud (e.g. nginx `auth_request` to
+`/ocs/v2.php/cloud/user`) and keep them from speaches.
+
+| Route | speaches | Answer |
+|---|---|---|
+| `GET /vinkje/spraak/status` | `/health` | 200 with `OK`; anything else hides the button |
+| `POST /vinkje/spraak/laden` | `/api/ps/Systran/faster-whisper-large-v3` | ignored; loads the model while you talk |
+| `POST /vinkje/spraak` | `/v1/audio/transcriptions` | `{"text": "…"}` for the m4a recording in `file` |
+
 ## Sharing: assigning and the other person's changes
 
 In a shared group, a task can be assigned to anyone the board is shared with (Deck

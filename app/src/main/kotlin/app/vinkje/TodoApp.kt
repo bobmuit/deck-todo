@@ -16,6 +16,7 @@ import app.vinkje.data.Session
 import app.vinkje.data.TodoRepository
 import app.vinkje.deck.DeckClient
 import app.vinkje.deck.LoginCredentials
+import app.vinkje.deck.SpeechClient
 import app.vinkje.reminders.Reminders
 import app.vinkje.sync.CredentialStore
 import app.vinkje.sync.SyncEngine
@@ -112,6 +113,8 @@ class TodoApp : Application() {
     private fun accountOf(c: LoginCredentials) = "${c.loginName}@${c.server.trimEnd('/')}"
 
     fun client(): DeckClient? = _credentials.value?.let { DeckClient(it.server, it.loginName, it.appPassword) }
+
+    fun speechClient(): SpeechClient? = _credentials.value?.let { SpeechClient(it.server, it.loginName, it.appPassword) }
 
     fun syncEngine(): SyncEngine? {
         if (session.loginExpired.value) return null

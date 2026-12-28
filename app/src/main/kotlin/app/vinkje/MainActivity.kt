@@ -9,6 +9,7 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -48,6 +49,7 @@ class MainActivity : ComponentActivity() {
                         pendingTask?.let { nav.navigate("task/$it"); openTask.value = null }
                     }
                     val loginExpired by app.loginExpired.collectAsStateWithLifecycle()
+                    val speech = remember(credentials, loginExpired) { if (loginExpired) null else app.speechClient() }
                     // Screens switch at once, as in To Do: no fade or slide in between.
                     NavHost(
                         nav,
@@ -86,6 +88,7 @@ class MainActivity : ComponentActivity() {
                         composable("list/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) { entry ->
                             ListScreen(
                                 app.repository,
+                                speech,
                                 listId = entry.arguments!!.getLong("id"),
                                 onBack = { nav.popBackStack() },
                                 onOpenTask = { nav.navigate("task/$it") },
