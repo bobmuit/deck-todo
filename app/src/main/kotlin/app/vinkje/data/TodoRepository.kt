@@ -375,6 +375,9 @@ class TodoRepository(
         dao.updateTask(task.copy(deleted = false))
     }
 
+    /** Undoes adding: these tasks are gone for good. */
+    suspend fun removeAdded(ids: List<Long>) = ids.forEach { discard(it) }
+
     /**
      * Removes a task without an undo window. Its CREATE may already be on its way to the
      * server, so dropping it from the outbox could leave an orphan card behind; queueing
